@@ -1,0 +1,304 @@
+repeat task.wait() until game:IsLoaded()
+getgenv().AntiAfkSession = (getgenv().AntiAfkSession or 0) + 1
+local MY_SESSION = getgenv().AntiAfkSession
+
+local Players = game:GetService("Players")
+local LocalPlayer = Players.LocalPlayer or Players:GetPropertyChangedSignal("LocalPlayer"):Wait() and Players.LocalPlayer
+local UIS, GuiService, TeleportService = game:GetService("UserInputService"), game:GetService("GuiService"), game:GetService("TeleportService")
+local vu, vim = game:GetService("VirtualUser"), game:GetService("VirtualInputManager")
+
+-- [SETTINGS]
+local MAX_TAIYAKI = 20
+local MAIN_PLACE_ID = 127888232241302
+
+-- [UI SETUP]
+local ParentTarget = (gethui and gethui()) or game:GetService("CoreGui")
+if not pcall(function() local t = Instance.new("ScreenGui", ParentTarget) t:Destroy() end) then
+    ParentTarget = LocalPlayer:WaitForChild("PlayerGui")
+end
+if ParentTarget:FindFirstChild("AntiAfkGui") then ParentTarget.AntiAfkGui:Destroy() end
+
+local Gui = Instance.new("ScreenGui", ParentTarget)
+Gui.Name, Gui.ResetOnSpawn, Gui.ZIndexBehavior = "AntiAfkGui", false, Enum.ZIndexBehavior.Sibling
+
+local Main = Instance.new("Frame", Gui)
+Main.Name, Main.BackgroundColor3, Main.BorderSizePixel = "Main", Color3.fromRGB(45, 45, 45), 0
+Main.Position, Main.Size, Main.Visible = UDim2.new(0.321, 0, 0.41, 0), UDim2.new(0, 160, 0, 120), true
+Instance.new("UICorner", Main)
+
+local Activate = Instance.new("TextButton", Main)
+Activate.Name, Activate.BackgroundColor3, Activate.BorderSizePixel = "Activate", Color3.fromRGB(50, 50, 50), 0
+Activate.Position, Activate.Size = UDim2.new(0, 4, 0, 4), UDim2.new(1, -38, 0, 42)
+Activate.Font, Activate.Text, Activate.TextColor3, Activate.TextSize = Enum.Font.GothamBold, "Anti-AFK : ON", Color3.fromRGB(0, 255, 127), 15
+Instance.new("UICorner", Activate)
+
+local CloseAllBtn = Instance.new("TextButton", Main)
+CloseAllBtn.Name, CloseAllBtn.BackgroundColor3, CloseAllBtn.BorderSizePixel = "CloseAllBtn", Color3.fromRGB(180, 45, 45), 0
+CloseAllBtn.Position, CloseAllBtn.Size = UDim2.new(1, -31, 0, 4), UDim2.new(0, 27, 0, 42)
+CloseAllBtn.Font, CloseAllBtn.Text, CloseAllBtn.TextColor3, CloseAllBtn.TextSize = Enum.Font.GothamBold, "X", Color3.fromRGB(255, 255, 255), 16
+Instance.new("UICorner", CloseAllBtn)
+
+local TimerLabel = Instance.new("TextLabel", Main)
+TimerLabel.BackgroundTransparency, TimerLabel.Position, TimerLabel.Size = 1, UDim2.new(0, 4, 0, 47), UDim2.new(1, -8, 0, 15)
+TimerLabel.Font, TimerLabel.Text, TimerLabel.TextColor3, TimerLabel.TextSize = Enum.Font.GothamSemibold, "00:00:00", Color3.fromRGB(200, 200, 200), 12
+
+local TaiyakiBtn = Instance.new("TextButton", Main)
+TaiyakiBtn.Name, TaiyakiBtn.BackgroundColor3, TaiyakiBtn.BorderSizePixel = "TaiyakiBtn", Color3.fromRGB(50, 50, 50), 0
+TaiyakiBtn.Position, TaiyakiBtn.Size = UDim2.new(0, 4, 0, 65), UDim2.new(1, -8, 0, 33)
+TaiyakiBtn.Font, TaiyakiBtn.Text, TaiyakiBtn.TextColor3, TaiyakiBtn.TextSize = Enum.Font.GothamBold, "TAIYAKI: ON", Color3.fromRGB(0, 255, 127), 14
+Instance.new("UICorner", TaiyakiBtn)
+
+local TaiyakiTimerLabel = Instance.new("TextLabel", Main)
+TaiyakiTimerLabel.BackgroundTransparency, TaiyakiTimerLabel.Position, TaiyakiTimerLabel.Size = 1, UDim2.new(0, 4, 0, 100), UDim2.new(1, -8, 0, 16)
+TaiyakiTimerLabel.Font, TaiyakiTimerLabel.Text, TaiyakiTimerLabel.TextColor3, TaiyakiTimerLabel.TextSize = Enum.Font.GothamSemibold, "0:00:00", Color3.fromRGB(200, 200, 200), 12
+
+local OpenClose = Instance.new("TextButton", Gui)
+OpenClose.Name, OpenClose.BackgroundColor3 = "Open/Close", Color3.fromRGB(45, 45, 45)
+OpenClose.Position, OpenClose.Size = UDim2.new(0.354, 0, 0.922, 0), UDim2.new(0, 247, 0, 35)
+OpenClose.Font, OpenClose.Text, OpenClose.TextColor3, OpenClose.TextSize = Enum.Font.GothamBold, "Open/Close", Color3.fromRGB(255, 255, 255), 14
+Instance.new("UICorner", OpenClose)
+OpenClose.MouseButton1Click:Connect(function() Main.Visible = not Main.Visible end)
+
+-- [DRAG SYSTEM]
+local wasDragged = false
+local function makeDraggable(handle)
+    local dragging, dragInput, dragStart, startPos
+    handle.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging, wasDragged, dragStart, startPos = true, false, input.Position, Main.Position
+            input.Changed:Connect(function() if input.UserInputState == Enum.UserInputState.End then dragging = false end end)
+        end
+    end)
+    handle.InputChanged:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then dragInput = input end
+    end)
+    UIS.InputChanged:Connect(function(input)
+        if input == dragInput and dragging then
+            local d = input.Position - dragStart
+            if d.Magnitude > 5 then wasDragged = true end
+            Main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+        end
+    end)
+end
+for _, obj in ipairs({Main, Activate, TimerLabel, TaiyakiBtn, TaiyakiTimerLabel}) do makeDraggable(obj) end
+-- [BUTTON CLICK HELPER]
+local function clickBtn(btn)
+    if not btn or not btn:IsA("GuiButton") then return end
+    local fired = false
+    if getconnections then
+        for _, sig in ipairs({"Activated", "MouseButton1Click", "MouseButton1Down"}) do
+            for _, c in pairs(getconnections(btn[sig])) do
+                if c.Function then pcall(c.Function); fired = true elseif c.Fire then pcall(function() c:Fire() end); fired = true end
+            end
+        end
+    end
+    if not fired and btn.Visible then
+        pcall(function()
+            local p = btn.AbsolutePosition + (btn.AbsoluteSize / 2)
+            vim:SendMouseButtonEvent(p.X, p.Y, 0, true, game, 1); task.wait(0.05); vim:SendMouseButtonEvent(p.X, p.Y, 0, false, game, 1)
+        end)
+    end
+end
+
+-- [FEATURE 1: ANTI-AFK & TIMER]
+local isEnabled, idledConn, loopThread, timerThread = true, nil, nil, nil
+local activeConnections = {}
+
+local function triggerAntiAfk()
+    pcall(function() vu:CaptureController(); vu:ClickButton2(Vector2.new()) end)
+    pcall(function() vim:SendKeyEvent(true, Enum.KeyCode.Space, false, game); task.wait(0.1); vim:SendKeyEvent(false, Enum.KeyCode.Space, false, game) end)
+    pcall(function() local h = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid"); if h then h:ChangeState(Enum.HumanoidStateType.Jumping) end end)
+end
+
+local function enableAntiAfk()
+    Activate.Text, Activate.TextColor3, TimerLabel.TextColor3 = "Anti-AFK : ON", Color3.fromRGB(0, 255, 127), Color3.fromRGB(200, 200, 200)
+    if getconnections then for _, c in pairs(getconnections(LocalPlayer.Idled)) do if c.Disable then c:Disable() elseif c.Disconnect then c:Disconnect() end end end
+    if not idledConn then idledConn = LocalPlayer.Idled:Connect(triggerAntiAfk) end
+    if not loopThread then loopThread = task.spawn(function() while isEnabled and getgenv().AntiAfkSession == MY_SESSION do task.wait(300); if isEnabled and getgenv().AntiAfkSession == MY_SESSION then triggerAntiAfk() end end end) end
+    if not timerThread then
+        local elapsed = 0; TimerLabel.Text = "00:00:00"
+        timerThread = task.spawn(function()
+            while isEnabled and getgenv().AntiAfkSession == MY_SESSION do
+                task.wait(1)
+                if isEnabled and getgenv().AntiAfkSession == MY_SESSION then elapsed += 1; TimerLabel.Text = string.format("%02d:%02d:%02d", math.floor(elapsed/3600), math.floor((elapsed%3600)/60), elapsed%60) end
+            end
+        end)
+    end
+end
+
+local function disableAntiAfk()
+    Activate.Text, Activate.TextColor3, TimerLabel.Text, TimerLabel.TextColor3 = "Anti-AFK : OFF", Color3.fromRGB(255, 85, 85), "00:00:00", Color3.fromRGB(130, 130, 130)
+    if idledConn then idledConn:Disconnect(); idledConn = nil end
+    if loopThread then task.cancel(loopThread); loopThread = nil end
+    if timerThread then task.cancel(timerThread); timerThread = nil end
+    if getconnections then for _, c in pairs(getconnections(LocalPlayer.Idled)) do if c.Enable then c:Enable() end end end
+end
+
+enableAntiAfk()
+Activate.MouseButton1Click:Connect(function() if wasDragged then wasDragged = false; return end; isEnabled = not isEnabled; if isEnabled then enableAntiAfk() else disableAntiAfk() end end)
+
+-- [FEATURE 2A: TAIYAKI TOAST GUARD & BUFF TIMER SYNC]
+local isTaiyakiEnabled, taiyakiThread, cookCooldownUntil = true, nil, 0
+local lastRawUISeconds, lastSyncedSeconds, lastSyncTime = -1, 0, 0
+
+task.spawn(function()
+    local hud = LocalPlayer:WaitForChild("PlayerGui"):WaitForChild("RollBrawl"):WaitForChild("HUD")
+    for _, name in ipairs({"Toasts", "QuietToasts"}) do
+        local f = hud:FindFirstChild(name)
+        if f then
+            local conn = f.DescendantAdded:Connect(function(d)
+                if getgenv().AntiAfkSession ~= MY_SESSION then return end
+                if d:IsA("TextLabel") then
+                    task.wait(0.05)
+                    local u = string.upper(d.Text)
+                    if string.find(u, "STILL NEED") or string.find(u, "NOT ENOUGH") then cookCooldownUntil = os.clock() + 120 end
+                end
+            end)
+            table.insert(activeConnections, conn)
+        end
+    end
+end)
+
+local function parseSeconds(str)
+    if not str then return nil end
+    local h, m, s = string.match(str, "(%d+):(%d+):(%d+)")
+    if h and m and s then return (tonumber(h) * 3600) + (tonumber(m) * 60) + tonumber(s) end
+    local m2, s2 = string.match(str, "(%d+):(%d+)")
+    if m2 and s2 then return (tonumber(m2) * 60) + tonumber(s2) end
+    return nil
+end
+
+local function formatBuffTime(sec)
+    if sec <= 0 then return "0:00:00" end
+    return string.format("%d:%02d:%02d", math.floor(sec / 3600), math.floor((sec % 3600) / 60), math.floor(sec % 60))
+end
+
+local function getBuffStatus()
+    local hud = LocalPlayer:FindFirstChild("PlayerGui") and LocalPlayer.PlayerGui:FindFirstChild("RollBrawl") and LocalPlayer.PlayerGui.RollBrawl:FindFirstChild("HUD")
+    if hud then
+        local ramenShop = hud:FindFirstChild("RamenShop")
+        local panel = ramenShop and ramenShop:FindFirstChild("panel")
+        local nowEating = panel and panel:FindFirstChild("NowEating")
+        local tileSub = hud:FindFirstChild("Hub_upgrade") and hud.Hub_upgrade:FindFirstChild("panel") and hud.Hub_upgrade.panel:FindFirstChild("Tiles") and hud.Hub_upgrade.panel.Tiles:FindFirstChild("Tile_ramen") and hud.Hub_upgrade.panel.Tiles.Tile_ramen:FindFirstChild("TileSub")
+        local bagCountLbl = panel and panel:FindFirstChild("Page_bag") and panel.Page_bag:FindFirstChild("FoodBag") and panel.Page_bag.FoodBag:FindFirstChild("BagGrid") and panel.Page_bag.FoodBag.BagGrid:FindFirstChild("Food_taiyaki") and panel.Page_bag.FoodBag.BagGrid.Food_taiyaki:FindFirstChild("Count")
+
+        local bestSecs, sawActiveLabel = nil, false
+        for _, lbl in ipairs({nowEating, tileSub, bagCountLbl}) do
+            if lbl and lbl:IsA("TextLabel") then
+                local u = string.upper(lbl.Text)
+                if string.find(u, "EATING") or string.find(u, "TAIYAKI") then
+                    local secs = parseSeconds(u)
+                    if secs and secs > 0 then
+                        sawActiveLabel = true
+                        if not bestSecs or secs < bestSecs then bestSecs = secs end
+                    end
+                end
+            end
+        end
+
+        if bestSecs then
+            if lastRawUISeconds == -1 or bestSecs ~= lastRawUISeconds then
+                lastRawUISeconds, lastSyncedSeconds, lastSyncTime = bestSecs, bestSecs, os.clock()
+            end
+        elseif not sawActiveLabel and nowEating and nowEating.Text ~= "" then
+            lastRawUISeconds, lastSyncedSeconds = -1, 0
+        end
+    end
+
+    if lastSyncedSeconds > 0 then
+        local remaining = lastSyncedSeconds - (os.clock() - lastSyncTime)
+        if remaining > 0 then return true, formatBuffTime(remaining) else lastSyncedSeconds, lastRawUISeconds = 0, -1 end
+    end
+    return false, "0:00:00"
+end
+-- [FEATURE 2B: AUTO-TAIYAKI COOK & EAT LOOP]
+local function runTaiyakiCycle()
+    if getgenv().AntiAfkSession ~= MY_SESSION then return end
+    local hud = LocalPlayer:FindFirstChild("PlayerGui") and LocalPlayer.PlayerGui:FindFirstChild("RollBrawl") and LocalPlayer.PlayerGui.RollBrawl:FindFirstChild("HUD")
+    local panel = hud and hud:FindFirstChild("RamenShop") and hud.RamenShop:FindFirstChild("panel")
+    if not panel then return end
+
+    local pageRecipes = panel:FindFirstChild("Page_recipes")
+    local recipeBtn = pageRecipes and pageRecipes:FindFirstChild("Recipes") and pageRecipes.Recipes:FindFirstChild("RecipeGrid") and pageRecipes.Recipes.RecipeGrid:FindFirstChild("Recipe_taiyaki")
+    local recipeInfo = pageRecipes and pageRecipes:FindFirstChild("Recipe")
+    local cookBtn = recipeInfo and recipeInfo:FindFirstChild("Cook")
+    local foodTaiyaki = panel:FindFirstChild("Page_bag") and panel.Page_bag:FindFirstChild("FoodBag") and panel.Page_bag.FoodBag:FindFirstChild("BagGrid") and panel.Page_bag.FoodBag.BagGrid:FindFirstChild("Food_taiyaki")
+
+    local c1 = recipeBtn and recipeBtn:FindFirstChild("InBag") and tonumber(string.match(recipeBtn.InBag.Text, "IN BAG:%s*(%d+)"))
+    local c2 = foodTaiyaki and foodTaiyaki:FindFirstChild("Count") and tonumber(string.match(foodTaiyaki.Count.Text, "x(%d+)"))
+    local bagCount = (c1 and c2) and math.max(c1, c2) or (c1 or c2 or 999)
+
+    local wheatCard = panel:FindFirstChild("Page_ingr") and panel.Page_ingr:FindFirstChild("Pantry") and panel.Page_ingr.Pantry:FindFirstChild("IngredientGrid") and panel.Page_ingr.Pantry.IngredientGrid:FindFirstChild("Ingr_wheat")
+    local wheatOwned = wheatCard and wheatCard:FindFirstChild("Count") and tonumber(string.match(wheatCard.Count.Text, "x(%d+)")) or 0
+
+    if os.clock() >= cookCooldownUntil and bagCount < MAX_TAIYAKI and wheatOwned >= 3 then
+        if recipeInfo and recipeInfo:FindFirstChild("FoodName") and string.upper(recipeInfo.FoodName.Text) ~= "TAIYAKI" then
+            if recipeBtn then clickBtn(recipeBtn); task.wait(0.2) end
+        end
+
+        local canCook = false
+        if recipeInfo and cookBtn and cookBtn:FindFirstChild("Label") and string.upper(cookBtn.Label.Text) == "COOK" then
+            local qty = recipeInfo:FindFirstChild("QtyBox") and recipeInfo.QtyBox:FindFirstChild("Qty") and tonumber(string.match(recipeInfo.QtyBox.Qty.Text, "(%d+)")) or 1
+            if qty == 1 and (bagCount + qty) <= MAX_TAIYAKI then
+                canCook = true
+                for i = 1, 5 do
+                    local slot = recipeInfo:FindFirstChild("Need" .. i)
+                    if slot and slot:FindFirstChild("Name") and slot.Name.Text ~= "" then
+                        local needed = (tonumber(slot.Needed.Text) or 0) * qty
+                        local owned = tonumber(slot.Owned.Text) or 0
+                        if owned < needed then canCook = false; break end
+                    end
+                end
+            end
+        end
+
+        if canCook then clickBtn(cookBtn); task.wait(0.2) end
+    end
+
+    if not getBuffStatus() and foodTaiyaki then
+        local eatBtn = foodTaiyaki:IsA("GuiButton") and foodTaiyaki or foodTaiyaki:FindFirstChildWhichIsA("GuiButton", true)
+        if eatBtn then clickBtn(eatBtn) end
+    end
+end
+
+task.spawn(function()
+    while getgenv().AntiAfkSession == MY_SESSION do
+        local ok, active, t = pcall(getBuffStatus)
+        TaiyakiTimerLabel.Text = (ok and active) and t or "0:00:00"
+        TaiyakiTimerLabel.TextColor3 = (ok and active and isTaiyakiEnabled) and Color3.fromRGB(200, 200, 200) or Color3.fromRGB(130, 130, 130)
+        task.wait(1)
+    end
+end)
+
+local function startTaiyaki()
+    TaiyakiBtn.Text, TaiyakiBtn.TextColor3 = "TAIYAKI: ON", Color3.fromRGB(0, 255, 127)
+    if not taiyakiThread then taiyakiThread = task.spawn(function() while isTaiyakiEnabled and getgenv().AntiAfkSession == MY_SESSION do pcall(runTaiyakiCycle); task.wait(3) end end) end
+end
+local function stopTaiyaki()
+    TaiyakiBtn.Text, TaiyakiBtn.TextColor3 = "TAIYAKI: OFF", Color3.fromRGB(255, 85, 85)
+    if taiyakiThread then task.cancel(taiyakiThread); taiyakiThread = nil end
+end
+startTaiyaki()
+TaiyakiBtn.MouseButton1Click:Connect(function() if wasDragged then wasDragged = false; return end; isTaiyakiEnabled = not isTaiyakiEnabled; if isTaiyakiEnabled then startTaiyaki() else stopTaiyaki() end end)
+
+-- [FEATURE 3: ERROR 773 AUTO-REJOIN & X UNLOAD]
+table.insert(activeConnections, GuiService.ErrorMessageChanged:Connect(function()
+    if getgenv().AntiAfkSession ~= MY_SESSION then return end
+    local msg = GuiService:GetErrorMessage()
+    if msg and msg ~= "" then task.wait(2); pcall(function() TeleportService:Teleport(MAIN_PLACE_ID, LocalPlayer) end) end
+end))
+
+table.insert(activeConnections, TeleportService.TeleportInitFailed:Connect(function(plr)
+    if getgenv().AntiAfkSession ~= MY_SESSION then return end
+    if plr == LocalPlayer then task.wait(3); pcall(function() TeleportService:Teleport(MAIN_PLACE_ID, LocalPlayer) end) end
+end))
+
+CloseAllBtn.MouseButton1Click:Connect(function()
+    getgenv().AntiAfkSession = getgenv().AntiAfkSession + 1
+    isEnabled, isTaiyakiEnabled = false, false
+    disableAntiAfk()
+    stopTaiyaki()
+    for _, conn in ipairs(activeConnections) do pcall(function() conn:Disconnect() end) end
+    Gui:Destroy()
+    warn("AntiAfk & Taiyaki script completely unloaded!")
+end)
