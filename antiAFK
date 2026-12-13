@@ -178,7 +178,7 @@ task.spawn(function()
                     if string.find(u, "STILL NEED") or string.find(u, "NOT ENOUGH") then
                         cookCooldownUntil = os.clock() + 120
                     elseif string.find(u, "4 HOURS") or string.find(u, "EAT MORE") or string.find(u, "CANNOT EAT") or string.find(u, "FULL") then
-                        isStackingMode = false -- Stops stacking until timer drains back to 0:00:00
+                        isStackingMode = false
                     end
                 end
             end)
@@ -244,48 +244,39 @@ local function getBuffStatus()
     return false, "0:00:00", 0
 end
 -- [FEATURE 2B: AUTO-TAIYAKI COOK & EAT LOOP]
-local function runTaiyakiCycle()
-    if getgenv().AntiAfkSession ~= MY_SESSION then return end
-    local hud = LocalPlayer:FindFirstChild("PlayerGui") and LocalPlayer.PlayerGui:FindFirstChild("RollBrawl") and LocalPlayer.PlayerGui.RollBrawl:FindFirstChild("HUD")
-    local panel = hud and hud:FindFirstChild("RamenShop") and hud.RamenShop:FindFirstChild("panel")
-    if not panel then return end
-
-    local pageRecipes = panel:FindFirstChild("Page_recipes")
-    local recipeBtn = pageRecipes and pageRecipes:FindFirstChild("Recipes") and pageRecipes.Recipes:FindFirstChild("RecipeGrid") and pageRecipes.Recipes.RecipeGrid:FindFirstChild("Recipe_taiyaki")
-    local recipeInfo = pageRecipes and pageRecipes:FindFirstChild("Recipe")
-    local cookBtn = recipeInfo and recipeInfo:FindFirstChild("Cook")
-    local foodTaiyaki = panel:FindFirstChild("Page_bag") and panel.Page_bag:FindFirstChild("FoodBag") and panel.Page_bag.FoodBag:FindFirstChild("BagGrid") and panel.Page_bag.FoodBag.BagGrid:FindFirstChild("Food_taiyaki")
-
-    local c1 = recipeBtn and recipeBtn:FindFirstChild("InBag") and tonumber(string.match(recipeBtn.InBag.Text, "IN BAG:%s*(%d+)"))
-    local c2 = foodTaiyaki and foodTaiyaki:FindFirstChild("Count") and tonumber(string.match(foodTaiyaki.Count.Text, "x(%d+)"))
-    local bagCount = (c1 and c2) and math.max(c1, c2) or (c1 or c2 or 999)
-
-    local wheatCard = panel:FindFirstChild("Page_ingr") and panel.Page_ingr:FindFirstChild("Pantry") and panel.Page_ingr.Pantry:FindFirstChild("IngredientGrid") and panel.Page_ingr.Pantry.IngredientGrid:FindFirstChild("Ingr_wheat")
-    local wheatOwned = wheatCard and wheatCard:FindFirstChild("Count") and tonumber(string.match(wheatCard.Count.Text, "x(%d+)")) or 0
-
-    if os.clock() >= cookCooldownUntil and bagCount < MAX_TAIYAKI and wheatOwned >= 3 then
-        if recipeInfo and recipeInfo:FindFirstChild("FoodName") and string.upper(recipeInfo.FoodName.Text) ~= "TAIYAKI" then
-            if recipeBtn then clickBtn(recipeBtn); task.wait(0.2) end
-        end
-
-        local canCook = false
-        if recipeInfo and cookBtn and cookBtn:FindFirstChild("Label") and string.upper(cookBtn.Label.Text) == "COOK" then
-            local qty = recipeInfo:FindFirstChild("QtyBox") and recipeInfo.QtyBox:FindFirstChild("Qty") and tonumber(string.match(recipeInfo.QtyBox.Qty.Text, "(%d+)")) or 1
-            if qty == 1 and (bagCount + qty) <= MAX_TAIYAKI then
-                canCook = true
-                for i = 1, 5 do
-                    local slot = recipeInfo:FindFirstChild("Need" .. i)
-                    if slot and slot:FindFirstChild("Name") and slot.Name.Text ~= "" then
-                        local needed = (tonumber(slot.Needed.Text) or 0) * qty
-                        local owned = tonumber(slot.Owned.Text) or 0
-                        if owned < needed then canCook = false; break end
+local function switchTab(panel, keyword)
+    keyword = string.upper(keyword)
+    for _, child in ipairs(panel:GetDescendants()) do
+        if child:IsA("GuiButton") then
+            local nameU = string.upper(child.Name)
+            if not string.find(nameU, "FOOD_") and not string.find(nameU, "RECIPE_") and not string.find(nameU, "INGR_") then
+                local nameMatch = string.find(nameU, keyword)
+                local textMatch = false
+                if child:IsA("TextButton") and string.find(string.upper(child.Text), keyword) then
+                    textMatch = true
+                else
+                    local lbl = child:FindFirstChildWhichIsA("TextLabel")
+                    if lbl and string.find(string.upper(lbl.Text), keyword) then
+                        textMatch = true
                     end
+                end
+                if nameMatch or textMatch then
+                    clickBtn(child)
+                    task.wait(0.12)
+                    return true
                 end
             end
         end
-
-        if canCook then clickBtn(cookBtn); task.wait(0.2) end
     end
+    return false
+end
+
+local function runTaiyakiCycle()
+    if getgenv().AntiAfkSession ~= MY_SESSION then return end
+    local hud = LocalPlayer:FindFirstChild("PlayerGui") and LocalPlayer.PlayerGui:FindFirstChild("RollBrawl") and LocalPlayer.PlayerGui.RollBrawl:FindFirstChild("HUD")
+    local ramenShop = hud and hud:FindFirstChild("RamenShop")
+    local panel = ramenShop and ramenShop:FindFirstChild("panel")
+    if not panel then return end
 
     local active, _, remainingSecs = getBuffStatus()
 
@@ -299,9 +290,88 @@ local function runTaiyakiCycle()
         isStackingMode = false
     end
 
+    -- Open the kitchen panel silently if we are outside the kitchen
+    local wasClosed = not panel.Visible
+    if wasClosed then
+        clickBtn(ramenShop)
+        panel.Visible = true
+        task.wait(0.15)
+    end
+
+    local pageRecipes = panel:FindFirstChild("Page_recipes")
+    local pageIngr = panel:FindFirstChild("Page_ingr")
+    local pageBag = panel:FindFirstChild("Page_bag")
+
+    local recipeBtn = pageRecipes and pageRecipes:FindFirstChild("Recipes") and pageRecipes.Recipes:FindFirstChild("RecipeGrid") and pageRecipes.Recipes.RecipeGrid:FindFirstChild("Recipe_taiyaki")
+    local recipeInfo = pageRecipes and pageRecipes:FindFirstChild("Recipe")
+    local cookBtn = recipeInfo and recipeInfo:FindFirstChild("Cook")
+    local foodTaiyaki = pageBag and pageBag:FindFirstChild("FoodBag") and pageBag.FoodBag:FindFirstChild("BagGrid") and pageBag.FoodBag.BagGrid:FindFirstChild("Food_taiyaki")
+
+    -- 1. Check current bag count via Food Bag tab
+    if pageBag and not pageBag.Visible then
+        switchTab(panel, "FOOD BAG")
+    end
+    local c1 = recipeBtn and recipeBtn:FindFirstChild("InBag") and tonumber(string.match(recipeBtn.InBag.Text, "IN BAG:%s*(%d+)"))
+    local c2 = foodTaiyaki and foodTaiyaki:FindFirstChild("Count") and tonumber(string.match(foodTaiyaki.Count.Text, "x(%d+)"))
+    local bagCount = (c1 and c2) and math.max(c1, c2) or (c1 or c2 or 0)
+
+    -- 2. Cook via Ingredients -> Recipes tabs if bag has fewer than MAX_TAIYAKI (20)
+    if os.clock() >= cookCooldownUntil and bagCount < MAX_TAIYAKI then
+        if pageIngr and not pageIngr.Visible then
+            switchTab(panel, "INGREDIENTS")
+        end
+
+        local wheatCard = pageIngr and pageIngr:FindFirstChild("Pantry") and pageIngr.Pantry:FindFirstChild("IngredientGrid") and pageIngr.Pantry.IngredientGrid:FindFirstChild("Ingr_wheat")
+        local wheatOwned = wheatCard and wheatCard:FindFirstChild("Count") and tonumber(string.match(wheatCard.Count.Text, "x(%d+)")) or 0
+
+        if wheatOwned >= 3 then
+            if pageRecipes and not pageRecipes.Visible then
+                switchTab(panel, "RECIPES")
+            end
+
+            if recipeInfo and recipeInfo:FindFirstChild("FoodName") and string.upper(recipeInfo.FoodName.Text) ~= "TAIYAKI" then
+                if recipeBtn then clickBtn(recipeBtn); task.wait(0.15) end
+            end
+
+            local canCook = false
+            if recipeInfo and cookBtn and cookBtn:FindFirstChild("Label") and string.upper(cookBtn.Label.Text) == "COOK" then
+                local qty = recipeInfo:FindFirstChild("QtyBox") and recipeInfo.QtyBox:FindFirstChild("Qty") and tonumber(string.match(recipeInfo.QtyBox.Qty.Text, "(%d+)")) or 1
+                if qty == 1 and (bagCount + qty) <= MAX_TAIYAKI then
+                    canCook = true
+                    for i = 1, 5 do
+                        local slot = recipeInfo:FindFirstChild("Need" .. i)
+                        if slot and slot:FindFirstChild("Name") and slot.Name.Text ~= "" then
+                            local needed = (tonumber(slot.Needed.Text) or 0) * qty
+                            local owned = tonumber(slot.Owned.Text) or 0
+                            if owned < needed then canCook = false; break end
+                        end
+                    end
+                end
+            end
+
+            if canCook then
+                clickBtn(cookBtn)
+                bagCount = bagCount + 1
+                task.wait(0.15)
+            end
+        end
+    end
+
+    -- 3. Eat via Food Bag tab if stacking mode is active
     if isStackingMode and foodTaiyaki and bagCount > 0 then
+        if pageBag and not pageBag.Visible then
+            switchTab(panel, "FOOD BAG")
+        end
+
         local eatBtn = foodTaiyaki:IsA("GuiButton") and foodTaiyaki or foodTaiyaki:FindFirstChildWhichIsA("GuiButton", true)
-        if eatBtn then clickBtn(eatBtn) end
+        if eatBtn then clickBtn(eatBtn); task.wait(0.1) end
+    end
+
+    -- Close the kitchen panel if it was closed before this cycle
+    if wasClosed then
+        local closeBtn = panel:FindFirstChild("Close")
+        if closeBtn then clickBtn(closeBtn) end
+        panel.Visible = false
     end
 end
 
