@@ -84,7 +84,11 @@ end
 for _, obj in ipairs({Main, Activate, TimerLabel, TaiyakiBtn, TaiyakiTimerLabel}) do makeDraggable(obj) end
 -- [BUTTON CLICK HELPER]
 local function clickBtn(btn)
-    if not btn or not btn:IsA("GuiButton") then return end
+    if not btn then return end
+    if not btn:IsA("GuiButton") then
+        btn = btn:FindFirstChildWhichIsA("GuiButton", true)
+        if not btn then return end
+    end
     local fired = false
     if getconnections then
         for _, sig in ipairs({"Activated", "MouseButton1Click", "MouseButton1Down"}) do
@@ -100,28 +104,6 @@ local function clickBtn(btn)
         end)
     end
 end
-
--- [STARTUP KITCHEN SYNC]
-task.spawn(function()
-    local hud = LocalPlayer:WaitForChild("PlayerGui"):WaitForChild("RollBrawl"):WaitForChild("HUD")
-    local ramenBtn = hud:WaitForChild("RamenShop", 10)
-    if ramenBtn then
-        clickBtn(ramenBtn)
-        task.wait(0.2)
-        local panel = ramenBtn:FindFirstChild("panel")
-        local recipeBtn = panel and panel:FindFirstChild("Page_recipes") and panel.Page_recipes:FindFirstChild("Recipes") and panel.Page_recipes.Recipes:FindFirstChild("RecipeGrid") and panel.Page_recipes.Recipes.RecipeGrid:FindFirstChild("Recipe_taiyaki")
-        if recipeBtn then
-            clickBtn(recipeBtn)
-            task.wait(0.15)
-        end
-        local closeBtn = panel and panel:FindFirstChild("Close")
-        if closeBtn then
-            clickBtn(closeBtn)
-        elseif panel then
-            panel.Visible = false
-        end
-    end
-end)
 
 -- [FEATURE 1: ANTI-AFK & TIMER]
 local isEnabled, idledConn, loopThread, timerThread = true, nil, nil, nil
@@ -262,13 +244,58 @@ local function switchTab(panel, keyword)
                 end
                 if nameMatch or textMatch then
                     clickBtn(child)
-                    task.wait(0.12)
+                    task.wait(0.15)
                     return true
                 end
             end
         end
     end
     return false
+end
+
+local function openKitchenViaHeroes(hud, ramenShop, panel)
+    local hubUpgrade = hud:FindFirstChild("Hub_upgrade")
+    local upgradePanel = hubUpgrade and hubUpgrade:FindFirstChild("panel")
+
+    -- Step 1: Open Heroes / Upgrades panel if not already visible
+    if upgradePanel and not upgradePanel.Visible then
+        clickBtn(hubUpgrade)
+        task.wait(0.2)
+        if not upgradePanel.Visible then
+            for _, child in ipairs(hud:GetDescendants()) do
+                if child:IsA("GuiButton") then
+                    local n = string.upper(child.Name)
+                    local t = child:IsA("TextButton") and string.upper(child.Text) or ""
+                    local lbl = child:FindFirstChildWhichIsA("TextLabel")
+                    local lt = lbl and string.upper(lbl.Text) or ""
+                    if string.find(n, "HERO") or string.find(n, "UPGRADE") or string.find(t, "HERO") or string.find(t, "UPGRADE") or string.find(lt, "HERO") or string.find(lt, "UPGRADE") then
+                        clickBtn(child)
+                        task.wait(0.2)
+                        if upgradePanel.Visible then break end
+                    end
+                end
+            end
+        end
+    end
+
+    -- Step 2: Click Kitchen (Tile_ramen) inside Upgrades
+    if upgradePanel and upgradePanel.Visible then
+        local tiles = upgradePanel:FindFirstChild("Tiles")
+        local tileRamen = tiles and tiles:FindFirstChild("Tile_ramen")
+        if tileRamen then
+            clickBtn(tileRamen)
+            task.wait(0.25)
+        else
+            switchTab(upgradePanel, "KITCHEN")
+            task.wait(0.15)
+        end
+    end
+
+    -- Fallback if panel still didn't open
+    if not panel.Visible and ramenShop then
+        clickBtn(ramenShop)
+        task.wait(0.2)
+    end
 end
 
 local function runTaiyakiCycle()
@@ -290,12 +317,13 @@ local function runTaiyakiCycle()
         isStackingMode = false
     end
 
-    -- Open the kitchen panel silently if we are outside the kitchen
-    local wasClosed = not panel.Visible
-    if wasClosed then
-        clickBtn(ramenShop)
-        panel.Visible = true
-        task.wait(0.15)
+    local hubUpgrade = hud:FindFirstChild("Hub_upgrade")
+    local upgradePanel = hubUpgrade and hubUpgrade:FindFirstChild("panel")
+    local wasKitchenClosed = not panel.Visible
+    local wasUpgradeClosed = upgradePanel and not upgradePanel.Visible
+
+    if wasKitchenClosed then
+        openKitchenViaHeroes(hud, ramenShop, panel)
     end
 
     local pageRecipes = panel:FindFirstChild("Page_recipes")
@@ -364,17 +392,21 @@ local function runTaiyakiCycle()
         end
 
         local eatBtn = foodTaiyaki:IsA("GuiButton") and foodTaiyaki or foodTaiyaki:FindFirstChildWhichIsA("GuiButton", true)
-        if eatBtn then clickBtn(eatBtn); task.wait(0.1) end
+        if eatBtn then clickBtn(eatBtn); task.wait(0.15) end
     end
 
-    -- Close the kitchen panel if it was closed before this cycle
-    if wasClosed then
+    -- Close Kitchen and Upgrades panels if they were closed before this cycle
+    if wasKitchenClosed then
         local closeBtn = panel:FindFirstChild("Close")
         if closeBtn then clickBtn(closeBtn) end
         panel.Visible = false
     end
+    if wasUpgradeClosed and upgradePanel and upgradePanel.Visible then
+        local upClose = upgradePanel:FindFirstChild("Close")
+        if upClose then clickBtn(upClose) end
+        upgradePanel.Visible = false
+    end
 end
-
 task.spawn(function()
     while getgenv().AntiAfkSession == MY_SESSION do
         local ok, active, t = pcall(getBuffStatus)
@@ -386,14 +418,27 @@ end)
 
 local function startTaiyaki()
     TaiyakiBtn.Text, TaiyakiBtn.TextColor3 = "TAIYAKI: ON", Color3.fromRGB(0, 255, 127)
-    if not taiyakiThread then taiyakiThread = task.spawn(function() while isTaiyakiEnabled and getgenv().AntiAfkSession == MY_SESSION do pcall(runTaiyakiCycle); task.wait(3) end end) end
+    if not taiyakiThread then
+        taiyakiThread = task.spawn(function()
+            while isTaiyakiEnabled and getgenv().AntiAfkSession == MY_SESSION do
+                pcall(runTaiyakiCycle)
+                task.wait(3)
+            end
+        end)
+    end
 end
+
 local function stopTaiyaki()
     TaiyakiBtn.Text, TaiyakiBtn.TextColor3 = "TAIYAKI: OFF", Color3.fromRGB(255, 85, 85)
     if taiyakiThread then task.cancel(taiyakiThread); taiyakiThread = nil end
 end
+
 startTaiyaki()
-TaiyakiBtn.MouseButton1Click:Connect(function() if wasDragged then wasDragged = false; return end; isTaiyakiEnabled = not isTaiyakiEnabled; if isTaiyakiEnabled then startTaiyaki() else stopTaiyaki() end end)
+TaiyakiBtn.MouseButton1Click:Connect(function()
+    if wasDragged then wasDragged = false; return end
+    isTaiyakiEnabled = not isTaiyakiEnabled
+    if isTaiyakiEnabled then startTaiyaki() else stopTaiyaki() end
+end)
 
 -- [FEATURE 3: ERROR 773 AUTO-REJOIN & X UNLOAD]
 table.insert(activeConnections, GuiService.ErrorMessageChanged:Connect(function()
