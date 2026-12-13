@@ -10,6 +10,7 @@ local vu, vim = game:GetService("VirtualUser"), game:GetService("VirtualInputMan
 -- [SETTINGS]
 local MAX_TAIYAKI = 20
 local MAIN_PLACE_ID = 127888232241302
+local MAX_BUFF_SECONDS = 16200 -- 4 hours and 30 minutes (4.5 * 3600)
 
 -- [UI SETUP]
 local ParentTarget = (gethui and gethui()) or game:GetService("CoreGui")
@@ -161,6 +162,7 @@ Activate.MouseButton1Click:Connect(function() if wasDragged then wasDragged = fa
 
 -- [FEATURE 2A: TAIYAKI TOAST GUARD & BUFF TIMER SYNC]
 local isTaiyakiEnabled, taiyakiThread, cookCooldownUntil = true, nil, 0
+local isStackingMode = false
 local lastRawUISeconds, lastSyncedSeconds, lastSyncTime = -1, 0, 0
 
 task.spawn(function()
@@ -173,7 +175,11 @@ task.spawn(function()
                 if d:IsA("TextLabel") then
                     task.wait(0.05)
                     local u = string.upper(d.Text)
-                    if string.find(u, "STILL NEED") or string.find(u, "NOT ENOUGH") then cookCooldownUntil = os.clock() + 120 end
+                    if string.find(u, "STILL NEED") or string.find(u, "NOT ENOUGH") then
+                        cookCooldownUntil = os.clock() + 120
+                    elseif string.find(u, "4 HOURS") or string.find(u, "EAT MORE") or string.find(u, "CANNOT EAT") or string.find(u, "FULL") then
+                        isStackingMode = false -- Stops stacking until timer drains back to 0:00:00
+                    end
                 end
             end)
             table.insert(activeConnections, conn)
@@ -229,9 +235,13 @@ local function getBuffStatus()
 
     if lastSyncedSeconds > 0 then
         local remaining = lastSyncedSeconds - (os.clock() - lastSyncTime)
-        if remaining > 0 then return true, formatBuffTime(remaining) else lastSyncedSeconds, lastRawUISeconds = 0, -1 end
+        if remaining > 0 then
+            return true, formatBuffTime(remaining), remaining
+        else
+            lastSyncedSeconds, lastRawUISeconds = 0, -1
+        end
     end
-    return false, "0:00:00"
+    return false, "0:00:00", 0
 end
 -- [FEATURE 2B: AUTO-TAIYAKI COOK & EAT LOOP]
 local function runTaiyakiCycle()
@@ -277,7 +287,19 @@ local function runTaiyakiCycle()
         if canCook then clickBtn(cookBtn); task.wait(0.2) end
     end
 
-    if not getBuffStatus() and foodTaiyaki then
+    local active, _, remainingSecs = getBuffStatus()
+
+    -- Start stacking only when existing timer hits 0:00:00
+    if not active or remainingSecs <= 0 then
+        isStackingMode = true
+    end
+
+    -- Stop stacking once timer reaches 4 hours and 30 minutes (16200s)
+    if remainingSecs >= MAX_BUFF_SECONDS then
+        isStackingMode = false
+    end
+
+    if isStackingMode and foodTaiyaki and bagCount > 0 then
         local eatBtn = foodTaiyaki:IsA("GuiButton") and foodTaiyaki or foodTaiyaki:FindFirstChildWhichIsA("GuiButton", true)
         if eatBtn then clickBtn(eatBtn) end
     end
