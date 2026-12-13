@@ -100,6 +100,28 @@ local function clickBtn(btn)
     end
 end
 
+-- [STARTUP KITCHEN SYNC]
+task.spawn(function()
+    local hud = LocalPlayer:WaitForChild("PlayerGui"):WaitForChild("RollBrawl"):WaitForChild("HUD")
+    local ramenBtn = hud:WaitForChild("RamenShop", 10)
+    if ramenBtn then
+        clickBtn(ramenBtn)
+        task.wait(0.2)
+        local panel = ramenBtn:FindFirstChild("panel")
+        local recipeBtn = panel and panel:FindFirstChild("Page_recipes") and panel.Page_recipes:FindFirstChild("Recipes") and panel.Page_recipes.Recipes:FindFirstChild("RecipeGrid") and panel.Page_recipes.Recipes.RecipeGrid:FindFirstChild("Recipe_taiyaki")
+        if recipeBtn then
+            clickBtn(recipeBtn)
+            task.wait(0.15)
+        end
+        local closeBtn = panel and panel:FindFirstChild("Close")
+        if closeBtn then
+            clickBtn(closeBtn)
+        elseif panel then
+            panel.Visible = false
+        end
+    end
+end)
+
 -- [FEATURE 1: ANTI-AFK & TIMER]
 local isEnabled, idledConn, loopThread, timerThread = true, nil, nil, nil
 local activeConnections = {}
