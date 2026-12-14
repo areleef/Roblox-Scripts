@@ -253,48 +253,34 @@ local function switchTab(panel, keyword)
     return false
 end
 
-local function openKitchenViaHeroes(hud, ramenShop, panel)
+local function openKitchenViaHeroes(hud)
+    local menu = hud:FindFirstChild("Menu")
+    local tabHeroes = menu and menu:FindFirstChild("Tab_heroes")
+    local team = hud:FindFirstChild("Team")
+    local teamPanel = team and team:FindFirstChild("panel")
+    local shortcuts = teamPanel and teamPanel:FindFirstChild("Shortcuts")
+    local shortUpgrade = shortcuts and shortcuts:FindFirstChild("Short_upgrade")
     local hubUpgrade = hud:FindFirstChild("Hub_upgrade")
     local upgradePanel = hubUpgrade and hubUpgrade:FindFirstChild("panel")
+    local tiles = upgradePanel and upgradePanel:FindFirstChild("Tiles")
+    local tileRamen = tiles and tiles:FindFirstChild("Tile_ramen")
 
-    -- Step 1: Open Heroes / Upgrades panel if not already visible
-    if upgradePanel and not upgradePanel.Visible then
-        clickBtn(hubUpgrade)
+    -- Step 1: Click Heroes tab
+    if tabHeroes then
+        clickBtn(tabHeroes)
         task.wait(0.2)
-        if not upgradePanel.Visible then
-            for _, child in ipairs(hud:GetDescendants()) do
-                if child:IsA("GuiButton") then
-                    local n = string.upper(child.Name)
-                    local t = child:IsA("TextButton") and string.upper(child.Text) or ""
-                    local lbl = child:FindFirstChildWhichIsA("TextLabel")
-                    local lt = lbl and string.upper(lbl.Text) or ""
-                    if string.find(n, "HERO") or string.find(n, "UPGRADE") or string.find(t, "HERO") or string.find(t, "UPGRADE") or string.find(lt, "HERO") or string.find(lt, "UPGRADE") then
-                        clickBtn(child)
-                        task.wait(0.2)
-                        if upgradePanel.Visible then break end
-                    end
-                end
-            end
-        end
     end
 
-    -- Step 2: Click Kitchen (Tile_ramen) inside Upgrades
-    if upgradePanel and upgradePanel.Visible then
-        local tiles = upgradePanel:FindFirstChild("Tiles")
-        local tileRamen = tiles and tiles:FindFirstChild("Tile_ramen")
-        if tileRamen then
-            clickBtn(tileRamen)
-            task.wait(0.25)
-        else
-            switchTab(upgradePanel, "KITCHEN")
-            task.wait(0.15)
-        end
+    -- Step 2: Click Upgrades shortcut inside Team panel
+    if shortUpgrade then
+        clickBtn(shortUpgrade)
+        task.wait(0.2)
     end
 
-    -- Fallback if panel still didn't open
-    if not panel.Visible and ramenShop then
-        clickBtn(ramenShop)
-        task.wait(0.2)
+    -- Step 3: Click Kitchen (Tile_ramen) inside Hub_upgrade panel
+    if tileRamen then
+        clickBtn(tileRamen)
+        task.wait(0.25)
     end
 end
 
@@ -317,13 +303,11 @@ local function runTaiyakiCycle()
         isStackingMode = false
     end
 
-    local hubUpgrade = hud:FindFirstChild("Hub_upgrade")
-    local upgradePanel = hubUpgrade and hubUpgrade:FindFirstChild("panel")
     local wasKitchenClosed = not panel.Visible
-    local wasUpgradeClosed = upgradePanel and not upgradePanel.Visible
 
+    -- Open via Menu.Tab_heroes -> Team.panel.Shortcuts.Short_upgrade -> Hub_upgrade.panel.Tiles.Tile_ramen
     if wasKitchenClosed then
-        openKitchenViaHeroes(hud, ramenShop, panel)
+        openKitchenViaHeroes(hud)
     end
 
     local pageRecipes = panel:FindFirstChild("Page_recipes")
@@ -395,16 +379,10 @@ local function runTaiyakiCycle()
         if eatBtn then clickBtn(eatBtn); task.wait(0.15) end
     end
 
-    -- Close Kitchen and Upgrades panels if they were closed before this cycle
+    -- 4. Close Kitchen panel using the exact Close button
     if wasKitchenClosed then
         local closeBtn = panel:FindFirstChild("Close")
         if closeBtn then clickBtn(closeBtn) end
-        panel.Visible = false
-    end
-    if wasUpgradeClosed and upgradePanel and upgradePanel.Visible then
-        local upClose = upgradePanel:FindFirstChild("Close")
-        if upClose then clickBtn(upClose) end
-        upgradePanel.Visible = false
     end
 end
 task.spawn(function()
