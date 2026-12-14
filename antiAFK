@@ -138,17 +138,11 @@ end
 
 local function getRemainingSeconds()
     local ok, pData = pcall(PlayerData.Get)
-    if ok and pData then
-        local okNow, nowVal = pcall(function() return SharedRamen.Now(pData) end)
-        if okNow then
-            if typeof(nowVal) == "number" then
-                buffExpiresAt = nowVal
-            elseif typeof(nowVal) == "table" then
-                local exp = nowVal.exp or nowVal.untilTime or nowVal.endTime or nowVal.expiresAt
-                if typeof(exp) == "number" then
-                    buffExpiresAt = exp
-                end
-            end
+    if ok and pData and typeof(pData.meal) == "table" then
+        if pData.meal.k == "taiyaki" and typeof(pData.meal.untilT) == "number" then
+            buffExpiresAt = pData.meal.untilT
+        elseif pData.meal.k == nil or pData.meal.k == "" then
+            buffExpiresAt = 0
         end
     end
     local rem = buffExpiresAt - math.floor(workspace:GetServerTimeNow())
@@ -161,7 +155,7 @@ local function runTaiyakiCycle()
     local ok, pData = pcall(PlayerData.Get)
     if not ok or not pData then return end
 
-    local bagCount = SharedRamen.Food(pData, "taiyaki") or 0
+    local bagCount = (typeof(pData.foods) == "table" and pData.foods.taiyaki) or SharedRamen.Food(pData, "taiyaki") or 0
     local canCook = SharedRamen.CanCook(pData, "taiyaki", 1) or false
 
     if bagCount < MAX_TAIYAKI and canCook then
