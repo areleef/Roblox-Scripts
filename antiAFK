@@ -59,7 +59,6 @@ OpenClose.Position, OpenClose.Size = UDim2.new(0.354, 0, 0.922, 0), UDim2.new(0,
 OpenClose.Font, OpenClose.Text, OpenClose.TextColor3, OpenClose.TextSize = Enum.Font.GothamBold, "Open/Close", Color3.fromRGB(255, 255, 255), 14
 Instance.new("UICorner", OpenClose)
 OpenClose.MouseButton1Click:Connect(function() Main.Visible = not Main.Visible end)
-
 -- [DRAG SYSTEM]
 local wasDragged = false
 local function makeDraggable(handle)
@@ -82,6 +81,7 @@ local function makeDraggable(handle)
     end)
 end
 for _, obj in ipairs({Main, Activate, TimerLabel, TaiyakiBtn, TaiyakiTimerLabel}) do makeDraggable(obj) end
+
 -- [FEATURE 1: ANTI-AFK & TIMER]
 local isEnabled, idledConn, loopThread, timerThread = true, nil, nil, nil
 local activeConnections = {}
@@ -118,28 +118,18 @@ end
 
 enableAntiAfk()
 Activate.MouseButton1Click:Connect(function() if wasDragged then wasDragged = false; return end; isEnabled = not isEnabled; if isEnabled then enableAntiAfk() else disableAntiAfk() end end)
-
--- [FEATURE 2: REMOTE TAIYAKI AUTO-COOK & AUTO-EAT (NO UI)]
+-- [FEATURE 2: REMOTE TAIYAKI AUTO-COOK & AUTO-EAT]
 local RamenRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Ramen")
+local PlayerData = require(ReplicatedStorage:WaitForChild("Client"):WaitForChild("PlayerData"))
+local SharedRamen = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Ramen"))
+
+if PlayerData.WaitUntilLoaded then
+    pcall(PlayerData.WaitUntilLoaded)
+end
+
 local isTaiyakiEnabled, taiyakiThread = true, nil
 local isStackingMode = false
 local buffExpiresAt = 0
-
-local getProfileData, ramenHelper
-pcall(function()
-    local hud = LocalPlayer:WaitForChild("PlayerGui"):WaitForChild("RollBrawl"):WaitForChild("HUD")
-    local cookBtn = hud:WaitForChild("RamenShop"):WaitForChild("panel"):WaitForChild("Page_recipes"):WaitForChild("Recipe"):WaitForChild("Cook")
-    if getconnections and getupvalues then
-        local conn = getconnections(cookBtn.Activated)[1]
-        local cookFn = conn and getupvalues(conn.Function)[1]
-        if cookFn then
-            local u2 = getupvalues(cookFn)[2]
-            local u3 = getupvalues(cookFn)[3]
-            getProfileData = u2 and u2.data
-            ramenHelper = u3
-        end
-    end
-end)
 
 local function formatBuffTime(sec)
     if sec <= 0 then return "0:00:00" end
@@ -147,42 +137,50 @@ local function formatBuffTime(sec)
 end
 
 local function getRemainingSeconds()
-    if getProfileData and ramenHelper and ramenHelper.Now then
-        local ok, exp = pcall(function() return ramenHelper.Now(getProfileData()) end)
-        if ok and typeof(exp) == "number" then
-            buffExpiresAt = exp
+    local ok, pData = pcall(PlayerData.Get)
+    if ok and pData then
+        local okNow, nowVal = pcall(function() return SharedRamen.Now(pData) end)
+        if okNow then
+            if typeof(nowVal) == "number" then
+                buffExpiresAt = nowVal
+            elseif typeof(nowVal) == "table" then
+                local exp = nowVal.exp or nowVal.untilTime or nowVal.endTime or nowVal.expiresAt
+                if typeof(exp) == "number" then
+                    buffExpiresAt = exp
+                end
+            end
         end
     end
-    local rem = buffExpiresAt - os.time()
+    local rem = buffExpiresAt - math.floor(workspace:GetServerTimeNow())
     return rem > 0 and rem or 0
 end
+
 local function runTaiyakiCycle()
     if getgenv().AntiAfkSession ~= MY_SESSION then return end
 
-    local pData = getProfileData and getProfileData()
-    local bagCount = (pData and ramenHelper and ramenHelper.Food) and (ramenHelper.Food(pData, "taiyaki") or 0) or 0
-    local canCook = (pData and ramenHelper and ramenHelper.CanCook) and ramenHelper.CanCook(pData, "taiyaki", 1) or false
+    local ok, pData = pcall(PlayerData.Get)
+    if not ok or not pData then return end
 
-    -- 1. Cook Taiyaki up to MAX_TAIYAKI (20) without opening UI
+    local bagCount = SharedRamen.Food(pData, "taiyaki") or 0
+    local canCook = SharedRamen.CanCook(pData, "taiyaki", 1) or false
+
     if bagCount < MAX_TAIYAKI and canCook then
-        local ok, res = pcall(function() return RamenRemote:InvokeServer("cook", "taiyaki", 1) end)
-        if ok and typeof(res) == "table" and res.ok then
+        local okCook, res = pcall(function() return RamenRemote:InvokeServer("cook", "taiyaki", 1) end)
+        if okCook and typeof(res) == "table" and res.ok then
             bagCount += 1
         end
     end
 
-    -- 2. Check buff timer
     local rem = getRemainingSeconds()
     if rem <= 0 then
         isStackingMode = true
     end
 
-    -- 3. Eat Taiyaki until full (server returns full=true at >= 4 hours)
     if isStackingMode and bagCount > 0 then
-        local ok, res = pcall(function() return RamenRemote:InvokeServer("eat", "taiyaki") end)
-        if ok and typeof(res) == "table" then
+        local okEat, res = pcall(function() return RamenRemote:InvokeServer("eat", "taiyaki") end)
+        if okEat and typeof(res) == "table" then
             if typeof(res.left) == "number" then
-                buffExpiresAt = os.time() + res.left
+                buffExpiresAt = math.floor(workspace:GetServerTimeNow()) + res.left
             end
             if res.full or (typeof(res.left) == "number" and res.left >= 14400) then
                 isStackingMode = false
@@ -190,7 +188,6 @@ local function runTaiyakiCycle()
         end
     end
 end
-
 -- Live 1-second Taiyaki timer display
 task.spawn(function()
     while getgenv().AntiAfkSession == MY_SESSION do
