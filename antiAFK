@@ -10,7 +10,7 @@ local vu, vim = game:GetService("VirtualUser"), game:GetService("VirtualInputMan
 -- [SETTINGS]
 local MAX_TAIYAKI = 20
 local MAIN_PLACE_ID = 127888232241302
-local MAX_BUFF_SECONDS = 16200 -- 4 hours and 30 minutes (4.5 * 3600)
+local MAX_BUFF_SECONDS = 17700 -- 4 hours and 55 minutes (matches the game's ~5h cap)
 
 -- [UI SETUP]
 local ParentTarget = (gethui and gethui()) or game:GetService("CoreGui")
@@ -159,7 +159,7 @@ task.spawn(function()
                     local u = string.upper(d.Text)
                     if string.find(u, "STILL NEED") or string.find(u, "NOT ENOUGH") then
                         cookCooldownUntil = os.clock() + 120
-                    elseif string.find(u, "4 HOURS") or string.find(u, "EAT MORE") or string.find(u, "CANNOT EAT") or string.find(u, "FULL") then
+                    elseif string.find(u, "4 HOURS") or string.find(u, "5 HOURS") or string.find(u, "EAT MORE") or string.find(u, "CANNOT EAT") or string.find(u, "FULL") then
                         isStackingMode = false
                     end
                 end
@@ -196,7 +196,7 @@ local function getBuffStatus()
         for _, lbl in ipairs({nowEating, tileSub, bagCountLbl}) do
             if lbl and lbl:IsA("TextLabel") then
                 local u = string.upper(lbl.Text)
-                if string.find(u, "EATING") or string.find(u, "TAIYAKI") then
+                if string.find(u, "EATING") or string.find(u, "TAIYAKI") or string.find(u, "LEFT") then
                     local secs = parseSeconds(u)
                     if secs and secs > 0 then
                         sawActiveLabel = true
@@ -224,6 +224,211 @@ local function getBuffStatus()
         end
     end
     return false, "0:00:00", 0
+end
+-- [FEATURE 2B: AUTO-TAIYAKI COOK & EAT LOOP]
+local didInitialSync = false
+
+local function switchTab(panel, keyword)
+    keyword = string.upper(keyword)
+    for _, child in ipairs(panel:GetDescendants()) do
+        if child:IsA("GuiButton") then
+            local nameU = string.upper(child.Name)
+            if not string.find(nameU, "FOOD_") and not string.find(nameU, "RECIPE_") and not string.find(nameU, "INGR_") then
+                local nameMatch = string.find(nameU, keyword)
+                local textMatch = false
+                if child:IsA("TextButton") and string.find(string.upper(child.Text), keyword) then
+                    textMatch = true
+                else
+                    local lbl = child:FindFirstChildWhichIsA("TextLabel")
+                    if lbl and string.find(string.upper(lbl.Text), keyword) then
+                        textMatch = true
+                    end
+                end
+                if nameMatch or textMatch then
+                    clickBtn(child)
+                    task.wait(0.15)
+                    return true
+                end
+            end
+        end
+    end
+    return false
+end
+
+local function waitForVisible(obj, timeout)
+    if not obj then return false end
+    local start = os.clock()
+    while not obj.Visible and (os.clock() - start) < (timeout or 1.5) do
+        task.wait(0.05)
+    end
+    return obj.Visible
+end
+
+local function openKitchenViaHeroes(hud)
+    local menu = hud:FindFirstChild("Menu")
+    local tabHeroes = menu and menu:FindFirstChild("Tab_heroes")
+    local team = hud:FindFirstChild("Team")
+    local teamPanel = team and team:FindFirstChild("panel")
+    local shortcuts = teamPanel and teamPanel:FindFirstChild("Shortcuts")
+    local shortUpgrade = shortcuts and shortcuts:FindFirstChild("Short_upgrade")
+    local hubUpgrade = hud:FindFirstChild("Hub_upgrade")
+    local upgradePanel = hubUpgrade and hubUpgrade:FindFirstChild("panel")
+    local tiles = upgradePanel and upgradePanel:FindFirstChild("Tiles")
+    local tileRamen = tiles and tiles:FindFirstChild("Tile_ramen")
+    local ramenPanel = hud:FindFirstChild("RamenShop") and hud.RamenShop:FindFirstChild("panel")
+
+    if tabHeroes and teamPanel and not teamPanel.Visible then
+        clickBtn(tabHeroes)
+        waitForVisible(teamPanel, 1.5)
+    end
+
+    if shortUpgrade and upgradePanel and not upgradePanel.Visible then
+        clickBtn(shortUpgrade)
+        waitForVisible(upgradePanel, 1.5)
+    end
+
+    if tileRamen and ramenPanel and not ramenPanel.Visible then
+        clickBtn(tileRamen)
+        waitForVisible(ramenPanel, 1.5)
+    end
+end
+
+local function closeAllMenus(hud, panel)
+    local closeBtn = panel and panel:FindFirstChild("Close")
+    if closeBtn then clickBtn(closeBtn); task.wait(0.1) end
+
+    local upPanel = hud:FindFirstChild("Hub_upgrade") and hud.Hub_upgrade:FindFirstChild("panel")
+    if upPanel and upPanel.Visible then
+        local upClose = upPanel:FindFirstChild("Close")
+        if upClose then clickBtn(upClose); task.wait(0.1) end
+    end
+
+    local tmPanel = hud:FindFirstChild("Team") and hud.Team:FindFirstChild("panel")
+    if tmPanel and tmPanel.Visible then
+        local tmClose = tmPanel:FindFirstChild("Close")
+        if tmClose then clickBtn(tmClose) end
+    end
+end
+
+local function runTaiyakiCycle()
+    if getgenv().AntiAfkSession ~= MY_SESSION then return end
+    local hud = LocalPlayer:FindFirstChild("PlayerGui") and LocalPlayer.PlayerGui:FindFirstChild("RollBrawl") and LocalPlayer.PlayerGui.RollBrawl:FindFirstChild("HUD")
+    local ramenShop = hud and hud:FindFirstChild("RamenShop")
+    local panel = ramenShop and ramenShop:FindFirstChild("panel")
+    if not panel then return end
+
+    local active, _, remainingSecs = getBuffStatus()
+    local wasKitchenClosed = not panel.Visible
+
+    -- Do initial startup sync first without triggering eating yet
+    if not didInitialSync then
+        if wasKitchenClosed then
+            openKitchenViaHeroes(hud)
+            task.wait(0.2)
+        end
+        active, _, remainingSecs = getBuffStatus()
+        didInitialSync = true
+
+        -- If you already have an active buff timer, close menus and wait until 0:00:00
+        if active and remainingSecs > 0 then
+            isStackingMode = false
+            if wasKitchenClosed then closeAllMenus(hud, panel) end
+            return
+        end
+    end
+
+    -- Start stacking only when existing timer hits 0:00:00
+    if not active or remainingSecs <= 0 then
+        isStackingMode = true
+    end
+
+    -- Stop stacking once timer reaches 4 hours and 55 minutes (17700s)
+    if remainingSecs >= MAX_BUFF_SECONDS then
+        isStackingMode = false
+    end
+
+    if wasKitchenClosed and not isStackingMode then
+        return
+    end
+
+    if wasKitchenClosed and not panel.Visible then
+        openKitchenViaHeroes(hud)
+        task.wait(0.2)
+    end
+
+    local pageRecipes = panel:FindFirstChild("Page_recipes")
+    local pageIngr = panel:FindFirstChild("Page_ingr")
+    local pageBag = panel:FindFirstChild("Page_bag")
+
+    local recipeBtn = pageRecipes and pageRecipes:FindFirstChild("Recipes") and pageRecipes.Recipes:FindFirstChild("RecipeGrid") and pageRecipes.Recipes.RecipeGrid:FindFirstChild("Recipe_taiyaki")
+    local recipeInfo = pageRecipes and pageRecipes:FindFirstChild("Recipe")
+    local cookBtn = recipeInfo and recipeInfo:FindFirstChild("Cook")
+    local foodTaiyaki = pageBag and pageBag:FindFirstChild("FoodBag") and pageBag.FoodBag:FindFirstChild("BagGrid") and pageBag.FoodBag.BagGrid:FindFirstChild("Food_taiyaki")
+
+    -- 1. Check current bag count via Food Bag tab
+    if pageBag and not pageBag.Visible then
+        switchTab(panel, "FOOD BAG")
+    end
+    local c1 = recipeBtn and recipeBtn:FindFirstChild("InBag") and tonumber(string.match(recipeBtn.InBag.Text, "IN BAG:%s*(%d+)"))
+    local c2 = foodTaiyaki and foodTaiyaki:FindFirstChild("Count") and tonumber(string.match(foodTaiyaki.Count.Text, "x(%d+)"))
+    local bagCount = (c1 and c2) and math.max(c1, c2) or (c1 or c2 or 0)
+
+    -- 2. Cook via Ingredients -> Recipes tabs if bag has fewer than MAX_TAIYAKI (20)
+    if os.clock() >= cookCooldownUntil and bagCount < MAX_TAIYAKI then
+        if pageIngr and not pageIngr.Visible then
+            switchTab(panel, "INGREDIENTS")
+        end
+
+        local wheatCard = pageIngr and pageIngr:FindFirstChild("Pantry") and pageIngr.Pantry:FindFirstChild("IngredientGrid") and pageIngr.Pantry.IngredientGrid:FindFirstChild("Ingr_wheat")
+        local wheatOwned = wheatCard and wheatCard:FindFirstChild("Count") and tonumber(string.match(wheatCard.Count.Text, "x(%d+)")) or 0
+
+        if wheatOwned >= 3 then
+            if pageRecipes and not pageRecipes.Visible then
+                switchTab(panel, "RECIPES")
+            end
+
+            if recipeInfo and recipeInfo:FindFirstChild("FoodName") and string.upper(recipeInfo.FoodName.Text) ~= "TAIYAKI" then
+                if recipeBtn then clickBtn(recipeBtn); task.wait(0.15) end
+            end
+
+            local canCook = false
+            if recipeInfo and cookBtn and cookBtn:FindFirstChild("Label") and string.upper(cookBtn.Label.Text) == "COOK" then
+                local qty = recipeInfo:FindFirstChild("QtyBox") and recipeInfo.QtyBox:FindFirstChild("Qty") and tonumber(string.match(recipeInfo.QtyBox.Qty.Text, "(%d+)")) or 1
+                if qty == 1 and (bagCount + qty) <= MAX_TAIYAKI then
+                    canCook = true
+                    for i = 1, 5 do
+                        local slot = recipeInfo:FindFirstChild("Need" .. i)
+                        if slot and slot:FindFirstChild("Name") and slot.Name.Text ~= "" then
+                            local needed = (tonumber(slot.Needed.Text) or 0) * qty
+                            local owned = tonumber(slot.Owned.Text) or 0
+                            if owned < needed then canCook = false; break end
+                        end
+                    end
+                end
+            end
+
+            if canCook then
+                clickBtn(cookBtn)
+                bagCount = bagCount + 1
+                task.wait(0.15)
+            end
+        end
+    end
+
+    -- 3. Eat via Food Bag tab if stacking mode is active
+    if isStackingMode and foodTaiyaki and bagCount > 0 then
+        if pageBag and not pageBag.Visible then
+            switchTab(panel, "FOOD BAG")
+        end
+
+        local eatBtn = foodTaiyaki:IsA("GuiButton") and foodTaiyaki or foodTaiyaki:FindFirstChildWhichIsA("GuiButton", true)
+        if eatBtn then clickBtn(eatBtn); task.wait(0.15) end
+    end
+
+    -- 4. Close Kitchen, Upgrades, and Team panels once done
+    if wasKitchenClosed then
+        closeAllMenus(hud, panel)
+    end
 end
 task.spawn(function()
     while getgenv().AntiAfkSession == MY_SESSION do
