@@ -1,7 +1,8 @@
+-- [PART 1 START]
 repeat task.wait() until game:IsLoaded()
-getgenv().AntiAfkSession = (getgenv().AntiAfkSession or 0) + 1
-local MY_SESSION = getgenv().AntiAfkSession
-warn("[AntiAfk] Starting session #" .. tostring(MY_SESSION))
+_G.AntiAfkSession = (_G.AntiAfkSession or 0) + 1
+local MY_SESSION = _G.AntiAfkSession
+warn("[AntiAfk] Part 1 running, session #" .. tostring(MY_SESSION))
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -9,11 +10,9 @@ local LocalPlayer = Players.LocalPlayer or Players:GetPropertyChangedSignal("Loc
 local UIS, GuiService, TeleportService = game:GetService("UserInputService"), game:GetService("GuiService"), game:GetService("TeleportService")
 local vu, vim = game:GetService("VirtualUser"), game:GetService("VirtualInputManager")
 
--- [SETTINGS]
 local MAX_TAIYAKI = 20
 local MAIN_PLACE_ID = 127888232241302
 
--- [UI SETUP]
 local ParentTarget = (gethui and gethui()) or game:GetService("CoreGui")
 if not pcall(function() local t = Instance.new("ScreenGui", ParentTarget) t:Destroy() end) then
     ParentTarget = LocalPlayer:WaitForChild("PlayerGui")
@@ -60,8 +59,9 @@ OpenClose.Position, OpenClose.Size = UDim2.new(0.354, 0, 0.922, 0), UDim2.new(0,
 OpenClose.Font, OpenClose.Text, OpenClose.TextColor3, OpenClose.TextSize = Enum.Font.GothamBold, "Open/Close", Color3.fromRGB(255, 255, 255), 14
 Instance.new("UICorner", OpenClose)
 OpenClose.MouseButton1Click:Connect(function() Main.Visible = not Main.Visible end)
+-- [PART 1 END]
 
--- [DRAG SYSTEM]
+-- [PART 2 START]
 local wasDragged = false
 local function makeDraggable(handle)
     local dragging, dragInput, dragStart, startPos
@@ -84,7 +84,6 @@ local function makeDraggable(handle)
 end
 for _, obj in ipairs({Main, Activate, TimerLabel, TaiyakiBtn, TaiyakiTimerLabel}) do makeDraggable(obj) end
 
--- [FEATURE 1: ANTI-AFK & TIMER]
 local isEnabled, idledConn, loopThread, timerThread = true, nil, nil, nil
 local activeConnections = {}
 
@@ -98,13 +97,13 @@ local function enableAntiAfk()
     Activate.Text, Activate.TextColor3, TimerLabel.TextColor3 = "Anti-AFK : ON", Color3.fromRGB(0, 255, 127), Color3.fromRGB(200, 200, 200)
     if getconnections then for _, c in pairs(getconnections(LocalPlayer.Idled)) do if c.Disable then c:Disable() elseif c.Disconnect then c:Disconnect() end end end
     if not idledConn then idledConn = LocalPlayer.Idled:Connect(triggerAntiAfk) end
-    if not loopThread then loopThread = task.spawn(function() while isEnabled and getgenv().AntiAfkSession == MY_SESSION do task.wait(300); if isEnabled and getgenv().AntiAfkSession == MY_SESSION then triggerAntiAfk() end end end) end
+    if not loopThread then loopThread = task.spawn(function() while isEnabled and _G.AntiAfkSession == MY_SESSION do task.wait(300); if isEnabled and _G.AntiAfkSession == MY_SESSION then triggerAntiAfk() end end end) end
     if not timerThread then
         local elapsed = 0; TimerLabel.Text = "00:00:00"
         timerThread = task.spawn(function()
-            while isEnabled and getgenv().AntiAfkSession == MY_SESSION do
+            while isEnabled and _G.AntiAfkSession == MY_SESSION do
                 task.wait(1)
-                if isEnabled and getgenv().AntiAfkSession == MY_SESSION then elapsed += 1; TimerLabel.Text = string.format("%02d:%02d:%02d", math.floor(elapsed/3600), math.floor((elapsed%3600)/60), elapsed%60) end
+                if isEnabled and _G.AntiAfkSession == MY_SESSION then elapsed += 1; TimerLabel.Text = string.format("%02d:%02d:%02d", math.floor(elapsed/3600), math.floor((elapsed%3600)/60), elapsed%60) end
             end
         end)
     end
@@ -120,8 +119,9 @@ end
 
 enableAntiAfk()
 Activate.MouseButton1Click:Connect(function() if wasDragged then wasDragged = false; return end; isEnabled = not isEnabled; if isEnabled then enableAntiAfk() else disableAntiAfk() end end)
+-- [PART 2 END]
 
--- [FEATURE 2: REMOTE TAIYAKI AUTO-COOK & AUTO-EAT]
+-- [PART 3 START]
 local RamenRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Ramen")
 local okPD, PlayerData = pcall(require, ReplicatedStorage:WaitForChild("Client"):WaitForChild("PlayerData"))
 local okSR, SharedRamen = pcall(require, ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Ramen"))
@@ -156,7 +156,7 @@ local function getRemainingSeconds()
 end
 
 local function runTaiyakiCycle()
-    if getgenv().AntiAfkSession ~= MY_SESSION then return end
+    if _G.AntiAfkSession ~= MY_SESSION then return end
 
     local pData = getPData()
     local bagCount = (pData and type(pData.foods) == "table" and pData.foods.taiyaki) or 0
@@ -187,10 +187,11 @@ local function runTaiyakiCycle()
         end
     end
 end
+-- [PART 3 END]
 
--- Live 1-second Taiyaki timer display
+-- [PART 4 START]
 task.spawn(function()
-    while getgenv().AntiAfkSession == MY_SESSION do
+    while _G.AntiAfkSession == MY_SESSION do
         local rem = getRemainingSeconds()
         TaiyakiTimerLabel.Text = formatBuffTime(rem)
         TaiyakiTimerLabel.TextColor3 = (rem > 0 and isTaiyakiEnabled) and Color3.fromRGB(200, 200, 200) or Color3.fromRGB(130, 130, 130)
@@ -202,7 +203,7 @@ local function startTaiyaki()
     TaiyakiBtn.Text, TaiyakiBtn.TextColor3 = "TAIYAKI: ON", Color3.fromRGB(0, 255, 127)
     if not taiyakiThread then
         taiyakiThread = task.spawn(function()
-            while isTaiyakiEnabled and getgenv().AntiAfkSession == MY_SESSION do
+            while isTaiyakiEnabled and _G.AntiAfkSession == MY_SESSION do
                 pcall(runTaiyakiCycle)
                 task.wait(2)
             end
@@ -222,20 +223,19 @@ TaiyakiBtn.MouseButton1Click:Connect(function()
     if isTaiyakiEnabled then startTaiyaki() else stopTaiyaki() end
 end)
 
--- [FEATURE 3: ERROR 773 AUTO-REJOIN & X UNLOAD]
 table.insert(activeConnections, GuiService.ErrorMessageChanged:Connect(function()
-    if getgenv().AntiAfkSession ~= MY_SESSION then return end
+    if _G.AntiAfkSession ~= MY_SESSION then return end
     local msg = GuiService:GetErrorMessage()
     if msg and msg ~= "" then task.wait(2); pcall(function() TeleportService:Teleport(MAIN_PLACE_ID, LocalPlayer) end) end
 end))
 
 table.insert(activeConnections, TeleportService.TeleportInitFailed:Connect(function(plr)
-    if getgenv().AntiAfkSession ~= MY_SESSION then return end
+    if _G.AntiAfkSession ~= MY_SESSION then return end
     if plr == LocalPlayer then task.wait(3); pcall(function() TeleportService:Teleport(MAIN_PLACE_ID, LocalPlayer) end) end
 end))
 
 CloseAllBtn.MouseButton1Click:Connect(function()
-    getgenv().AntiAfkSession = getgenv().AntiAfkSession + 1
+    _G.AntiAfkSession = _G.AntiAfkSession + 1
     isEnabled, isTaiyakiEnabled = false, false
     disableAntiAfk()
     stopTaiyaki()
@@ -245,4 +245,5 @@ CloseAllBtn.MouseButton1Click:Connect(function()
 end)
 
 warn("[AntiAfk] Fully loaded! Initial Taiyaki timer:", formatBuffTime(getRemainingSeconds()))
+-- [PART 4 END]
 
