@@ -120,16 +120,25 @@ enableAntiAfk()
 Activate.MouseButton1Click:Connect(function() if wasDragged then wasDragged = false; return end; isEnabled = not isEnabled; if isEnabled then enableAntiAfk() else disableAntiAfk() end end)
 -- [FEATURE 2: REMOTE TAIYAKI AUTO-COOK & AUTO-EAT]
 local RamenRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Ramen")
-local PlayerData = require(ReplicatedStorage:WaitForChild("Client"):WaitForChild("PlayerData"))
-local SharedRamen = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Ramen"))
+local okPD, PlayerData = pcall(function() return require(ReplicatedStorage:WaitForChild("Client"):WaitForChild("PlayerData")) end)
+local okSR, SharedRamen = pcall(function() return require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Ramen")) end)
 
-if PlayerData.WaitUntilLoaded then
-    pcall(PlayerData.WaitUntilLoaded)
+if not okPD or not okSR then
+    warn("[Taiyaki] Module require failed:", tostring(PlayerData), tostring(SharedRamen))
 end
 
 local isTaiyakiEnabled, taiyakiThread = true, nil
 local isStackingMode = false
 local buffExpiresAt = 0
+
+local function getPData()
+    if not okPD or not PlayerData then return nil end
+    local ok, d = pcall(function() return PlayerData.Get() end)
+    if ok and typeof(d) == "table" then return d end
+    local ok2, d2 = pcall(function() return PlayerData:Get() end)
+    if ok2 and typeof(d2) == "table" then return d2 end
+    return nil
+end
 
 local function formatBuffTime(sec)
     if sec <= 0 then return "0:00:00" end
@@ -137,8 +146,8 @@ local function formatBuffTime(sec)
 end
 
 local function getRemainingSeconds()
-    local ok, pData = pcall(PlayerData.Get)
-    if ok and pData and typeof(pData.meal) == "table" then
+    local pData = getPData()
+    if pData and typeof(pData.meal) == "table" then
         if pData.meal.k == "taiyaki" and typeof(pData.meal.untilT) == "number" then
             buffExpiresAt = pData.meal.untilT
         elseif pData.meal.k == nil or pData.meal.k == "" then
@@ -152,11 +161,9 @@ end
 local function runTaiyakiCycle()
     if getgenv().AntiAfkSession ~= MY_SESSION then return end
 
-    local ok, pData = pcall(PlayerData.Get)
-    if not ok or not pData then return end
-
-    local bagCount = (typeof(pData.foods) == "table" and pData.foods.taiyaki) or SharedRamen.Food(pData, "taiyaki") or 0
-    local canCook = SharedRamen.CanCook(pData, "taiyaki", 1) or false
+    local pData = getPData()
+    local bagCount = (pData and typeof(pData.foods) == "table" and pData.foods.taiyaki) or (pData and okSR and SharedRamen.Food(pData, "taiyaki")) or 0
+    local canCook = (pData and okSR and SharedRamen.CanCook(pData, "taiyaki", 1)) or false
 
     if bagCount < MAX_TAIYAKI and canCook then
         local okCook, res = pcall(function() return RamenRemote:InvokeServer("cook", "taiyaki", 1) end)
@@ -170,13 +177,13 @@ local function runTaiyakiCycle()
         isStackingMode = true
     end
 
-    if isStackingMode and bagCount > 0 then
+    if isStackingMode and (bagCount > 0 or not pData) then
         local okEat, res = pcall(function() return RamenRemote:InvokeServer("eat", "taiyaki") end)
         if okEat and typeof(res) == "table" then
             if typeof(res.left) == "number" then
                 buffExpiresAt = math.floor(workspace:GetServerTimeNow()) + res.left
             end
-            if res.full or (typeof(res.left) == "number" and res.left >= 14400) then
+            if res.full or (typeof(res.left) == "number" and res.left >= 14400) or not res.ok then
                 isStackingMode = false
             end
         end
